@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<title>📞 2對2 視訊聊天</title>
+<style>
+  body { font-family: Arial; margin:0; padding:0; }
+  #chatRoom { display:none; width:100%; height:100%; border:0; }
+  #videoContainer {
+    width: 100%;
+    height: 60vh;       /* 視訊高度占螢幕60% */
+    max-height: 600px;  /* 最大高度 */
+  }
+  #roomList div { margin: 5px 0; }
+  #messages { border:1px solid #ccc; height:150px; overflow:auto; padding:5px; margin:10px 0; background:#f9f9f9; }
+  #stickerPanel img { width:40px; margin:5px; cursor:pointer; }
+  #tip { background:#fffae6; padding:10px; border:1px solid #ccc; margin-bottom:10px; }
+  @media (max-width: 768px) {
+    #videoContainer { height:50vh; } /* 小螢幕自動縮小 */
+    #messages { height:120px; }
+  }
+</style>
+</head>
+<body>
+
+<h1>📞 2對2 視訊聊天</h1>
+
+<div id="tip">
+步驟：輸入帳號密碼 + 中文名字 → 建立或加入房間 → 允許加入 → 開始聊天  
+</div>
+
+<!-- 登入 -->
+<div id="loginDiv">
+  <label>帳號：</label><input type="text" id="account"><br><br>
+  <label>密碼：</label><input type="password" id="password"><br><br>
+  <label>中文名字：</label><input type="text" id="name"><br><br>
+  <button onclick="login()">登入</button>
+</div>
+
+<!-- 房間操作 -->
+<div id="roomDiv" style="display:none;">
+  <h2>房間</h2>
+  <input type="text" id="roomName" placeholder="輸入房間名稱">
+  <button onclick="createRoom()">創建房間</button>
+  <button onclick="joinRoom()">加入房間</button>
+  <button onclick="callFriend()">打給朋友</button>
+
+  <h3>我加入過的房間：</h3>
+  <div id="roomList"></div>
+</div>
+
+<!-- 邀請連結顯示 -->
+<div id="inviteDiv" style="margin-top:15px;"></div>
+
+<!-- 視訊 iframe 容器 -->
+<div id="videoContainer">
+  <iframe id="chatRoom"></iframe>
+</div>
+
+<!-- 聊天區 -->
+<div id="chatArea" style="display:none; padding:10px;">
+  <h3>聊天室</h3>
+  <div id="messages"></div>
+  <input type="text" id="chatInput" placeholder="輸入訊息">
+  <button onclick="sendMessage()">送出</button>
+  <button onclick="toggleStickers()">貼圖</button>
+  <div id="stickerPanel" style="display:none;">
+    <img src="sticker1.png" onclick="sendSticker('sticker1.png')">
+    <img src="sticker2.png" onclick="sendSticker('sticker2.png')">
+    <img src="sticker3.png" onclick="sendSticker('sticker3.png')">
+  </div>
+</div>
+
+<script>
+// 固定帳號密碼
+const USER_ACCOUNTS = { "hhhzv522":"Ai20150325." };
+let invitedRoom = null;
+
+// 偵測邀請連結
+window.onload = function(){
+  const params = new URLSearchParams(window.location.search);
+  if(params.has("room")){
+    invitedRoom = params.get("room");
+    document.getElementById('roomName').value = invitedRoom;
+    alert("已偵測到邀請房間：" + invitedRoom + "，登入後將自動進入房間");
+  }
+}
+
+// 登入
+function login(){
+  const acc = document.getElementById('account').value.trim();
+  const pw = document.getElementById('password').value.trim();
+  const name = document.getElementById('name').value.trim();
+  
+  if(!acc || !pw || !name){ 
+    alert('請完整輸入'); 
+    return; 
+  }
+
+  if(USER_ACCOUNTS[acc] !== pw){ 
+    alert('帳號或密碼錯誤'); 
+    return; 
+  }
+
+  localStorage.setItem('currentUser', name);
+  document.getElementById('loginDiv').style.display='none';
+  document.getElementById('roomDiv').style.display='block';
+  loadRoomList();
+
+  // 自動加入邀請房間
+  if(invitedRoom){
+    saveRoom(invitedRoom);
+    openRoom(invitedRoom);
+  }
+}
+
+// 儲存房間
+function saveRoom(room){
+  let rooms = JSON.parse(localStorage.getItem('rooms')||'[]');
+  if(!rooms.includes(room)){ rooms.push(room); }
+  localStorage.setItem('rooms', JSON.stringify(rooms));
+}
+
+// 顯示房間列表
+function loadRoomList(){
+  const rooms = JSON.parse(localStorage.getItem('rooms')||'[]');
+  const listDiv = document.getElementById('roomList');
+  listDiv.innerHTML='';
+  rooms.forEach((r, index)=>{
+    const div = document.createElement('div');
+
+    const btn = document.createElement('button');
+    btn.textContent = r;
+    btn.onclick = ()=>joinRoom(r);
+
+    const del = document.createElement('button');
+    del.textContent = "❌";
+    del.style.marginLeft = "10px";
+    del.onclick = ()=>{
+      rooms.splice(index, 1);
+      localStorage.setItem('rooms', JSON.stringify(rooms));
+      loadRoomList();
+    };
+
+    div.appendChild(btn);
+    div.appendChild(del);
+    listDiv.appendChild(div);
+  });
+}
+
+// 創建房間
+function createRoom(){
+  const room = document.getElementById('roomName').value.trim();
+  if(!room){ alert('請輸入房間名稱'); return; }
+  saveRoom(room);
+  openRoom(room);
+}
+
+// 加入房間
+function joinRoom(room){
+  const r = room || document.getElementById('roomName').value.trim();
+  if(!r){ alert('請輸入房間名稱'); return; }
+  saveRoom(r);
+  openRoom(r);
+}
+
+// 打給朋友（建立臨時房間 + 自動複製連結）
+function callFriend(){
+  const timestamp = new Date().getTime();
+  const room = "call-" + timestamp;
+  saveRoom(room);
+  openRoom(room);
+
+  const inviteLink = window.location.origin + window.location.pathname + "?room=" + encodeURIComponent(room);
+  navigator.clipboard.writeText(inviteLink).then(()=>{
+    alert("臨時房間已建立！邀請連結已複製到剪貼簿：\n" + inviteLink);
+  });
+}
+
+// 開啟房間
+function openRoom(room){
+  const name = localStorage.getItem('currentUser');
+  const iframe = document.getElementById('chatRoom');
+  iframe.style.display='block';
+  document.getElementById('chatArea').style.display='block';
+
+  const roomURL = `https://meet.jit.si/${encodeURIComponent(room)}#userInfo.displayName=${encodeURIComponent(name)}`;
+  iframe.src = roomURL;
+
+  alert("📞 有人打來了！房間：" + room);
+
+  // 顯示邀請連結
+  const inviteLink = window.location.origin + window.location.pathname + "?room=" + encodeURIComponent(room);
+  const inviteDiv = document.getElementById("inviteDiv");
+  inviteDiv.innerHTML = `🔗 邀請朋友連結：<a href="${inviteLink}">${inviteLink}</a>`;
+}
+
+// 聊天室功能
+function sendMessage(){
+  const input = document.getElementById('chatInput');
+  if(input.value.trim() === '') return;
+  const msg = document.createElement('div');
+  msg.textContent = localStorage.getItem('currentUser') + "：" + input.value;
+  document.getElementById('messages').appendChild(msg);
+  input.value = '';
+}
+
+function toggleStickers(){
+  const panel = document.getElementById('stickerPanel');
+  panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+}
+
+function sendSticker(url){
+  const msg = document.createElement('div');
+  const img = document.createElement('img');
+  img.src = url;
+  img.style.width = '60px';
+  msg.textContent = localStorage.getItem('currentUser') + "：";
+  msg.appendChild(img);
+  document.getElementById('messages').appendChild(msg);
+  toggleStickers();
+}
+</script>
+
+</body>
+</html>
